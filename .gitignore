@@ -1,0 +1,15 @@
+# Build outputs
+build/
+*.exe
+*.o
+*.obj
+
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
