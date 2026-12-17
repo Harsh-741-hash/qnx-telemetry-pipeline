@@ -1,0 +1,4 @@
+# Optional plotting dependency for analysis/plot_graphs.py.
+# Note: analysis/analyze_telemetry.py uses the Python 3.13 standard library ONLY
+# and requires no external packages.
+matplotlib>=3.8

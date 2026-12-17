@@ -1,10 +1,64 @@
 # QNX 8.0 100 Hz Telemetry Pipeline (Raspberry Pi 5)
 
-Working repository for a 100 Hz telemetry pipeline on QNX OS 8.0 (Raspberry Pi 5).
+A 100 Hz telemetry pipeline on **QNX OS 8.0** running on a **Raspberry Pi 5 (`aarch64le`)**, cross-compiled from Windows with `qcc`, deployed over Wi-Fi (`scp`/`ssh`), and analyzed in Python.
 
-See [docs/setup.md](docs/setup.md) for microSD flashing and Wi-Fi setup.
+## Architecture
+
+- `sensor_node` (`SCHED_FIFO` prio 30): wakes on a 10 ms `CLOCK_MONOTONIC` pulse, steps a 50 s drive cycle, packs an unpadded 32-byte little-endian frame with CRC-16, and sends it via `MsgSend` to `telemetry_server`. A separate prio-10 thread polls `/dev/thermal` at 1 Hz and shares the latest reading via a lock-free `atomic_uint` snapshot.
+- `telemetry_server` (prio 25): `name_attach` server validating CRC, range/NaN, and wrap-safe sequence numbers, handling `_IO_CONNECT`, pulses, and client queries, with a prio-10 logger thread.
+- `dashboard_client` (prio 10): polls live counters and latest decoded sample (`-S` for shutdown).
+- `portable/`: pure C11 modules (`crc16`, `serialize`, `validator`, `drive_cycle`, `thermal_parser`, `ring_buffer`) tested in `test_all.c`.
+- `bench/`: `hello.c`, `timer_test.c` (10 ms pulse jitter), `ipc_bench.c` (`MsgSend` RTT).
+- `qnx/load_gen.c`, `qnx/prio_inversion.c`, `experiments/run_experiments.sh`: CPU stress, single-CPU priority inversion (`sem_t`, `PTHREAD_PRIO_NONE`, `PTHREAD_PRIO_INHERIT`), and E1-E4 runner.
+
+## Build & Run
+
+With QNX SDP 8.0 sourced (`qnxsdp-env.bat` or `qnxsdp-env.sh`):
 
 ```sh
 make
-./build/hello
+make deploy PI_HOST=qnxuser@qnxpi.local
 ```
+
+On Windows without GNU `make`, `scripts\deploy.bat qnxuser@qnxpi.local` builds and copies all binaries and runs `hello` + `test_all` on the Pi. See [docs/setup.md](docs/setup.md) for microSD flashing and Wi-Fi setup.
+
+On the Pi (`/tmp/qnx_telemetry`):
+```sh
+sudo ./timer_test -n 6000 -p 10000000 -r 30 -o timer_test.csv
+sudo ./ipc_bench -n 10000 -r 25 -o ipc_bench.csv
+sudo BIN_DIR=. OUT_DIR=./results ./run_experiments.sh
+```
+
+Analyze logs and regenerate figures:
+```sh
+python analysis/analyze_telemetry.py
+pip install -r analysis/requirements.txt
+python analysis/plot_graphs.py
+```
+
+## Measured Pi 5 Results
+
+Full tables and notes are in [analysis/report.md](analysis/report.md).
+
+### Key Timing & Before/After Fix
+
+Moving the 1 Hz `/dev/thermal` `open`/`read`/`close` out of the prio-30 periodic loop into a prio-10 background thread eliminated the 4.5 ms worst-case wakeup overruns under CPU stress:
+
+| Run | \|jitter\| p50 (us) | \|jitter\| p99 (us) | \|jitter\| Max (us) | `MsgSend` RTT p50 / Max (us) |
+|---|---:|---:|---:|---:|
+| Phase 1 `timer_test` (60 s idle) | 0.72 | 3.61 | 6.15 | - |
+| Phase 1 `ipc_bench` (10k RTTs) | - | - | - | 2.31 / 11.04 |
+| E1 idle (`-f 0`) | 0.48 | 3.52 | 5.76 | 4.76 / 7.35 |
+| E2 (`load_gen -u 85 -p 15`, **before**) | 0.63 | 2.87 | **4540.22** | 4.57 / 10.76 |
+| E2 (`load_gen -u 85 -p 15`, **after**) | 0.80 | 3.93 | **7.85** | 4.61 / 9.76 |
+| E2 (`load_gen -u 80 -p 40`, above sensor) | 999.93 | 8003.02 | 8004.39 | 5.41 / 12.50 |
+| E4 soak (`load_gen -u 95 -p 15`, **before**) | 1.04 | 4.89 | **4559.48** | 5.11 / 52.81 |
+| E4 soak (`load_gen -u 95 -p 15`, **after**) | 0.67 | 3.41 | **5.52** | 4.18 / 7.61 |
+
+- **Priority inversion (CPU 0, 30 trials):** `semaphore` p50 `8014.08 us`, `mutex_none` p50 `8015.58 us`, `mutex_inherit` p50 `2006.64 us`.
+- **E3 fault injection:** all 19 injected faults caught in each 1,000-tick run (`-f 1..4`).
+
+![Wakeup Jitter CDF](analysis/figures/01_wakeup_jitter_cdf.png)
+![MsgSend RTT CDF](analysis/figures/02_msgsend_rtt_cdf.png)
+![Priority Inversion Bar Chart](analysis/figures/03_prio_inversion_bar.png)
+![SoC Temperature Over Time](analysis/figures/04_soc_temperature_over_time.png)
