@@ -62,3 +62,7 @@ Moving the 1 Hz `/dev/thermal` `open`/`read`/`close` out of the prio-30 periodic
 ![MsgSend RTT CDF](analysis/figures/02_msgsend_rtt_cdf.png)
 ![Priority Inversion Bar Chart](analysis/figures/03_prio_inversion_bar.png)
 ![SoC Temperature Over Time](analysis/figures/04_soc_temperature_over_time.png)
+
+## License
+
+This project is licensed under the MIT License, see LICENSE.
