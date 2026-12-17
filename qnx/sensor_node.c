@@ -11,8 +11,10 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <math.h>
+#include <pthread.h>
 #include <sched.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -27,6 +29,7 @@
 #include <unistd.h>
 
 #define SENSOR_DEFAULT_PRIO         30
+#define SENSOR_THERMAL_PRIO         10
 #define SENSOR_DEFAULT_DURATION_S   50L
 #define SENSOR_DEFAULT_CSV          "sensor_log.csv"
 #define SENSOR_DEFAULT_FAULT_MODE   0
@@ -49,6 +52,74 @@ typedef struct {
 } sensor_tick_record_t;
 
 static volatile sig_atomic_t g_running = 1;
+
+typedef struct {
+    const char *thermal_path;
+    atomic_uint snapshot;
+    atomic_int  stop;
+} thermal_worker_ctx_t;
+
+static uint32_t pack_thermal_snapshot(uint8_t valid, int16_t temp_cc)
+{
+    return ((uint32_t)(valid ? 1U : 0U) << 16) | (uint32_t)(uint16_t)temp_cc;
+}
+
+static uint8_t read_thermal_once(const char *thermal_path, int16_t *out_cc)
+{
+    int tfd = open(thermal_path, O_RDONLY);
+    if (tfd < 0) {
+        return 0U;
+    }
+
+    char tbuf[128];
+    size_t total_read = 0U;
+    while (total_read < sizeof(tbuf) - 1U) {
+        ssize_t nr = read(tfd, tbuf + total_read,
+                          (sizeof(tbuf) - 1U) - total_read);
+        if (nr > 0) {
+            total_read += (size_t)nr;
+        } else if (nr == -1 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+    close(tfd);
+
+    if (total_read > 0U) {
+        tbuf[total_read] = '\0';
+        if (thermal_parse_str(tbuf, NULL, out_cc) == 0) {
+            return 1U;
+        }
+    }
+    return 0U;
+}
+
+static void *thermal_worker_thread(void *arg)
+{
+    thermal_worker_ctx_t *ctx = (thermal_worker_ctx_t *)arg;
+
+    while (g_running && atomic_load_explicit(&ctx->stop, memory_order_acquire) == 0) {
+        for (int step = 0; step < 10; ++step) {
+            if (!g_running || atomic_load_explicit(&ctx->stop, memory_order_acquire) != 0) {
+                break;
+            }
+            struct timespec ts_sleep = {0, 100000000L};
+            nanosleep(&ts_sleep, NULL);
+        }
+        if (!g_running || atomic_load_explicit(&ctx->stop, memory_order_acquire) != 0) {
+            break;
+        }
+
+        int16_t parsed_cc = 0;
+        uint8_t valid = read_thermal_once(ctx->thermal_path, &parsed_cc);
+        atomic_store_explicit(&ctx->snapshot,
+                              pack_thermal_snapshot(valid, parsed_cc),
+                              memory_order_release);
+    }
+
+    return NULL;
+}
 
 static void handle_signal(int signo)
 {
@@ -323,9 +394,62 @@ int main(int argc, char *argv[])
     its.it_interval.tv_sec = 0;
     its.it_interval.tv_nsec = (long)SENSOR_PERIOD_NS;
 
+    thermal_worker_ctx_t thermal_ctx;
+    thermal_ctx.thermal_path = thermal_path;
+    int16_t init_cc = 0;
+    uint8_t init_valid = read_thermal_once(thermal_path, &init_cc);
+    atomic_init(&thermal_ctx.snapshot, pack_thermal_snapshot(init_valid, init_cc));
+    atomic_init(&thermal_ctx.stop, 0);
+
+    pthread_attr_t th_attr;
+    if (pthread_attr_init(&th_attr) != 0) {
+        perror("pthread_attr_init");
+        timer_delete(timerid);
+        ConnectDetach(pulse_coid);
+        ChannelDestroy(chid);
+        name_close(srv_coid);
+        free(records);
+        return EXIT_FAILURE;
+    }
+
+    int thermal_prio = (prio > 1)
+                           ? ((prio <= SENSOR_THERMAL_PRIO) ? (prio - 1) : SENSOR_THERMAL_PRIO)
+                           : 1;
+    struct sched_param th_sp;
+    memset(&th_sp, 0, sizeof(th_sp));
+    th_sp.sched_priority = thermal_prio;
+
+    if (pthread_attr_setinheritsched(&th_attr, PTHREAD_EXPLICIT_SCHED) != 0 ||
+        pthread_attr_setschedpolicy(&th_attr, SCHED_FIFO) != 0 ||
+        pthread_attr_setschedparam(&th_attr, &th_sp) != 0) {
+        perror("pthread_attr_setsched*(thermal)");
+        pthread_attr_destroy(&th_attr);
+        timer_delete(timerid);
+        ConnectDetach(pulse_coid);
+        ChannelDestroy(chid);
+        name_close(srv_coid);
+        free(records);
+        return EXIT_FAILURE;
+    }
+
+    pthread_t thermal_tid;
+    int th_rc = pthread_create(&thermal_tid, &th_attr, thermal_worker_thread, &thermal_ctx);
+    pthread_attr_destroy(&th_attr);
+    if (th_rc != 0) {
+        fprintf(stderr, "pthread_create(thermal): %s\n", strerror(th_rc));
+        timer_delete(timerid);
+        ConnectDetach(pulse_coid);
+        ChannelDestroy(chid);
+        name_close(srv_coid);
+        free(records);
+        return EXIT_FAILURE;
+    }
+
     struct timespec ts_start;
     if (clock_gettime(CLOCK_MONOTONIC, &ts_start) == -1) {
         perror("clock_gettime start");
+        atomic_store_explicit(&thermal_ctx.stop, 1, memory_order_release);
+        pthread_join(thermal_tid, NULL);
         timer_delete(timerid);
         ConnectDetach(pulse_coid);
         ChannelDestroy(chid);
@@ -338,6 +462,8 @@ int main(int argc, char *argv[])
 
     if (timer_settime(timerid, 0, &its, NULL) == -1) {
         perror("timer_settime");
+        atomic_store_explicit(&thermal_ctx.stop, 1, memory_order_release);
+        pthread_join(thermal_tid, NULL);
         timer_delete(timerid);
         ConnectDetach(pulse_coid);
         ChannelDestroy(chid);
@@ -349,8 +475,6 @@ int main(int argc, char *argv[])
     uint32_t seq_offset = 0U;
     uint32_t prev_sent_seq = 0U;
     bool has_prev_seq = false;
-    int16_t cached_soc_temp_cc = 0;
-    uint8_t cached_thermal_valid = 0U;
     int loop_err = 0;
 
     /* Real-time 100 Hz timed loop:
@@ -384,6 +508,10 @@ int main(int argc, char *argv[])
         uint64_t meas_period_ns = t_wake_ns - t_prev_ns;
         int64_t jitter_ns = (tick == 0U) ? 0LL : ((int64_t)meas_period_ns - (int64_t)SENSOR_PERIOD_NS);
         t_prev_ns = t_wake_ns;
+
+        uint32_t snap = atomic_load_explicit(&thermal_ctx.snapshot, memory_order_acquire);
+        uint8_t cached_thermal_valid = (uint8_t)((snap >> 16) & 1U);
+        int16_t cached_soc_temp_cc = (int16_t)(uint16_t)(snap & 0xFFFFU);
 
         telem_sample_t sample;
         drive_cycle_sample((uint32_t)tick, &sample);
@@ -442,35 +570,6 @@ int main(int argc, char *argv[])
 
         uint64_t msgsend_rtt_ns = timespec_to_ns(&ts_send1) - timespec_to_ns(&ts_send0);
 
-        if ((tick % 100ULL) == 0ULL) {
-            uint8_t new_valid = 0U;
-            int tfd = open(thermal_path, O_RDONLY);
-            if (tfd >= 0) {
-                char tbuf[128];
-                size_t total_read = 0U;
-                while (total_read < sizeof(tbuf) - 1U) {
-                    ssize_t nr = read(tfd, tbuf + total_read, (sizeof(tbuf) - 1U) - total_read);
-                    if (nr > 0) {
-                        total_read += (size_t)nr;
-                    } else if (nr == -1 && errno == EINTR) {
-                        continue;
-                    } else {
-                        break;
-                    }
-                }
-                close(tfd);
-                if (total_read > 0U) {
-                    tbuf[total_read] = '\0';
-                    int16_t parsed_cc = 0;
-                    if (thermal_parse_str(tbuf, NULL, &parsed_cc) == 0) {
-                        cached_soc_temp_cc = parsed_cc;
-                        new_valid = 1U;
-                    }
-                }
-            }
-            cached_thermal_valid = new_valid;
-        }
-
         sensor_tick_record_t rec;
         rec.tick = tick;
         rec.seq = sample.seq;
@@ -493,6 +592,8 @@ int main(int argc, char *argv[])
     ChannelDestroy(chid);
     name_close(srv_coid);
 
+    atomic_store_explicit(&thermal_ctx.stop, 1, memory_order_release);
+    pthread_join(thermal_tid, NULL);
 
     if (loop_err != 0) {
         fprintf(stderr, "Error in sensor_node RT loop after %zu ticks: %s\n",

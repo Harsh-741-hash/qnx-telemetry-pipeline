@@ -1,0 +1,1 @@
+rx=5000 valid=5000 crc_err=0 range_err=0 seq_gap=0 seq_rep=0 io_conn=0 unsup=0 pulses=52 | seq=4999 speed=0.00 km/h rpm=800.0 thr=0.0% brk=0.00% temp=49.92 C (th_valid=1)

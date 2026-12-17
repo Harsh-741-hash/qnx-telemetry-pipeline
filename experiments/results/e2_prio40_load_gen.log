@@ -1,0 +1,2 @@
+load_gen: started 4 workers (mask=0xf, duty=80%, window=10ms, duration=55s, prio=40)
+load_gen: stopped (4 workers joined)
