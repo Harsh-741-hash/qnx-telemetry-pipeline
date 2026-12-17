@@ -199,7 +199,7 @@ int main(int argc, char *argv[])
 
     struct sigevent ev;
     memset(&ev, 0, sizeof(ev));
-    SIGEV_PULSE_INIT(&ev, coid, SIGEV_PULSE_PRIO_INHERIT, TIMER_PULSE_CODE, 0);
+    SIGEV_PULSE_INIT(&ev, coid, prio, TIMER_PULSE_CODE, 0);
 
     timer_t timerid;
     if (timer_create(CLOCK_MONOTONIC, &ev, &timerid) == -1) {
@@ -265,8 +265,7 @@ int main(int argc, char *argv[])
 
         uint64_t t_wake_ns = timespec_to_ns(&ts_wake);
         uint64_t meas_period_ns = t_wake_ns - t_prev_ns;
-        uint64_t t_expected_ns = t_start_ns + (uint64_t)(tick + 1) * (uint64_t)period_ns;
-        int64_t jitter_ns = (int64_t)t_wake_ns - (int64_t)t_expected_ns;
+        int64_t jitter_ns = (tick == 0) ? 0LL : ((int64_t)meas_period_ns - period_ns);
 
         samples[tick].tick = (uint64_t)tick;
         samples[tick].t_wake_ns = t_wake_ns;

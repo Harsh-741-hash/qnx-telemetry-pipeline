@@ -1,0 +1,1 @@
+rx=1000 valid=981 crc_err=0 range_err=19 seq_gap=19 seq_rep=0 io_conn=0 unsup=0 pulses=12 | seq=999 speed=33.27 km/h rpm=2030.9 thr=65.0% brk=0.00% temp=47.72 C (th_valid=1)

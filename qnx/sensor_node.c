@@ -291,7 +291,7 @@ int main(int argc, char *argv[])
 
     struct sigevent ev;
     memset(&ev, 0, sizeof(ev));
-    SIGEV_PULSE_INIT(&ev, pulse_coid, SIGEV_PULSE_PRIO_INHERIT, PULSE_CODE_TICK, 0);
+    SIGEV_PULSE_INIT(&ev, pulse_coid, prio, PULSE_CODE_TICK, 0);
 
     timer_t timerid;
     if (timer_create(CLOCK_MONOTONIC, &ev, &timerid) == -1) {
@@ -334,8 +334,7 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    uint64_t t_start_ns = timespec_to_ns(&ts_start);
-    uint64_t t_prev_ns = t_start_ns;
+    uint64_t t_prev_ns = timespec_to_ns(&ts_start);
 
     if (timer_settime(timerid, 0, &its, NULL) == -1) {
         perror("timer_settime");
@@ -383,8 +382,7 @@ int main(int argc, char *argv[])
 
         uint64_t t_wake_ns = timespec_to_ns(&ts_wake);
         uint64_t meas_period_ns = t_wake_ns - t_prev_ns;
-        uint64_t t_expected_ns = t_start_ns + (tick + 1ULL) * SENSOR_PERIOD_NS;
-        int64_t jitter_ns = (int64_t)t_wake_ns - (int64_t)t_expected_ns;
+        int64_t jitter_ns = (tick == 0U) ? 0LL : ((int64_t)meas_period_ns - (int64_t)SENSOR_PERIOD_NS);
         t_prev_ns = t_wake_ns;
 
         telem_sample_t sample;
