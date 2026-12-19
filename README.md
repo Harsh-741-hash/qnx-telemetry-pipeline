@@ -15,6 +15,19 @@ Cross-compiled from Windows with `qcc`, deployed over Wi-Fi (`scp`/`ssh`), and a
 - `bench/`: `hello.c`, `timer_test.c` (10 ms pulse jitter), `ipc_bench.c` (`MsgSend` RTT).
 - `qnx/load_gen.c`, `qnx/prio_inversion.c`, `experiments/run_experiments.sh`: CPU stress, single-CPU priority inversion (`sem_t`, `PTHREAD_PRIO_NONE`, `PTHREAD_PRIO_INHERIT`), and E1-E4 runner.
 
+## Repository layout
+
+```text
+qnx-telemetry-pipeline/
+├── portable/     # Pure C11 modules (CRC-16, serialize, validator, ring buffer) + test_all.c
+├── qnx/          # QNX 8.0 processes (sensor, server, dashboard, load_gen, prio_inversion)
+├── bench/        # Bring-up and microbenchmarks (hello, timer_test, ipc_bench)
+├── experiments/  # Automated E1-E4 runner script and saved CSV results
+├── analysis/     # Python analysis, plotting scripts, report.md, and figures
+├── scripts/      # Windows deploy.bat cross-compile and scp helper
+└── docs/         # Raspberry Pi 5 QNX flashing and Wi-Fi setup guide
+```
+
 ## Build & Run
 
 **Run without a Pi:** `make host-test` builds and runs the portable C11 unit tests with the host `gcc` (no QNX SDP needed).
