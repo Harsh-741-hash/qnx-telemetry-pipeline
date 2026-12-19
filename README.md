@@ -93,3 +93,5 @@ The `-p 40` row is an intentional starvation test: `load_gen` runs at priority 4
 ## License
 
 This project is licensed under the MIT License, see LICENSE.
+
+See also: [can-bus-intrusion-detector](https://github.com/Harsh-741-hash/can-bus-intrusion-detector) — CAN bus IDS on Raspberry Pi 5 (`vcan0`, 5 detectors, E1–E4 evaluation).
