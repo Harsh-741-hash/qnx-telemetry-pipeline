@@ -57,6 +57,8 @@ Moving the 1 Hz `/dev/thermal` `open`/`read`/`close` out of the prio-30 periodic
 | E4 soak (`load_gen -u 95 -p 15`, **before**) | 1.04 | 4.89 | **4559.48** | 5.11 / 52.81 |
 | E4 soak (`load_gen -u 95 -p 15`, **after**) | 0.67 | 3.41 | **5.52** | 4.18 / 7.61 |
 
+The `-p 40` row is an intentional starvation test: `load_gen` runs at priority 40, above `sensor_node` (30), so the ~1 ms / 8 ms jitter is expected and shows that priority, not CPU load, decides latency.
+
 - **Priority inversion (CPU 0, 30 trials):** `semaphore` p50 `8014.08 us`, `mutex_none` p50 `8015.58 us`, `mutex_inherit` p50 `2006.64 us`.
 - **E3 fault injection:** all 19 injected faults caught in each 1,000-tick run (`-f 1..4`).
 
