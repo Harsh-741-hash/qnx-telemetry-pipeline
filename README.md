@@ -1,5 +1,7 @@
 # QNX 8.0 100 Hz Telemetry Pipeline (Raspberry Pi 5)
 
+[![CI](https://github.com/Harsh-741-hash/qnx-telemetry-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/Harsh-741-hash/qnx-telemetry-pipeline/actions/workflows/ci.yml)
+
 A 100 Hz sensor-to-server-to-dashboard telemetry pipeline built on QNX OS 8.0 and a Raspberry Pi 5 using `MsgSend` IPC. Moving the `/dev/thermal` read out of the prio-30 loop cut worst-case wakeup jitter under CPU stress from 4540.22 us to 7.85 us (E2) and from 4559.48 us to 5.52 us (E4 soak), while `MsgSend` round-trip latency hit 2.31 us p50 (10k RTTs). Priority inheritance cut the blocked high-priority wait from ~8.0 ms to ~2.0 ms p50, and 19/19 injected faults were caught in each E3 run.
 
 Cross-compiled from Windows with `qcc`, deployed over Wi-Fi (`scp`/`ssh`), and analyzed in Python.
@@ -14,6 +16,8 @@ Cross-compiled from Windows with `qcc`, deployed over Wi-Fi (`scp`/`ssh`), and a
 - `qnx/load_gen.c`, `qnx/prio_inversion.c`, `experiments/run_experiments.sh`: CPU stress, single-CPU priority inversion (`sem_t`, `PTHREAD_PRIO_NONE`, `PTHREAD_PRIO_INHERIT`), and E1-E4 runner.
 
 ## Build & Run
+
+**Run without a Pi:** `make host-test` builds and runs the portable C11 unit tests with the host `gcc` (no QNX SDP needed).
 
 With QNX SDP 8.0 sourced (`qnxsdp-env.bat` or `qnxsdp-env.sh`):
 

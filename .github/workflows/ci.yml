@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  host-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify gcc and make
+        run: |
+          gcc --version | head -n 1
+          make --version | head -n 1
+
+      # QNX target binaries are not built in CI because qcc requires the licensed QNX SDP 8.0.
+      - name: Build and run portable C11 unit tests
+        run: make host-test HOST_CC=gcc
