@@ -67,6 +67,12 @@ The `-p 40` row is an intentional starvation test: `load_gen` runs at priority 4
 ![Priority Inversion Bar Chart](analysis/figures/03_prio_inversion_bar.png)
 ![SoC Temperature Over Time](analysis/figures/04_soc_temperature_over_time.png)
 
+## Known limitations
+
+- Vehicle signals come from a deterministic 50 s simulated drive cycle; only `/dev/thermal` is live hardware.
+- All processes (`sensor_node`, `telemetry_server`, `dashboard_client`, and `load_gen`) shared a single Raspberry Pi 5 with Wi-Fi and `sshd` active.
+- The E2 `-p 40` stress run used an 8 ms busy / 2 ms idle duty cycle rather than 100% continuous starvation.
+
 ## License
 
 This project is licensed under the MIT License, see LICENSE.
