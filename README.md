@@ -1,6 +1,8 @@
 # QNX 8.0 100 Hz Telemetry Pipeline (Raspberry Pi 5)
 
-A 100 Hz telemetry pipeline on **QNX OS 8.0** running on a **Raspberry Pi 5 (`aarch64le`)**, cross-compiled from Windows with `qcc`, deployed over Wi-Fi (`scp`/`ssh`), and analyzed in Python.
+A 100 Hz sensor-to-server-to-dashboard telemetry pipeline built on QNX OS 8.0 and a Raspberry Pi 5 using `MsgSend` IPC. Moving the `/dev/thermal` read out of the prio-30 loop cut worst-case wakeup jitter under CPU stress from 4540.22 us to 7.85 us (E2) and from 4559.48 us to 5.52 us (E4 soak), while `MsgSend` round-trip latency hit 2.31 us p50 (10k RTTs). Priority inheritance cut the blocked high-priority wait from ~8.0 ms to ~2.0 ms p50, and 19/19 injected faults were caught in each E3 run.
+
+Cross-compiled from Windows with `qcc`, deployed over Wi-Fi (`scp`/`ssh`), and analyzed in Python.
 
 ## Architecture
 
