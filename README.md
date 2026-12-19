@@ -37,8 +37,8 @@ sudo BIN_DIR=. OUT_DIR=./results ./run_experiments.sh
 
 Analyze logs and regenerate figures:
 ```sh
-python analysis/analyze_telemetry.py
 pip install -r analysis/requirements.txt
+python analysis/analyze_telemetry.py
 python analysis/plot_graphs.py
 ```
 
